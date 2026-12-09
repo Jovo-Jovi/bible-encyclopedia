@@ -1,7 +1,14 @@
 import { useEffect, useState } from "react";
 
 /** How long the fade-out runs; matches `.splash` in styles.css. */
-const FADE_MS = 320;
+const FADE_MS = 500;
+
+/**
+ * Shortest time the screen stays up, counted from when the page started
+ * loading, so the logo is seen even when the app starts instantly. A slow
+ * start that already took longer gets no extra wait.
+ */
+const MIN_SHOW_MS = 1800;
 
 /**
  * Full-screen start-up screen: the cross mark and the site name on the
@@ -16,9 +23,17 @@ export function Splash() {
   const [phase, setPhase] = useState<"shown" | "leaving" | "gone">("shown");
 
   useEffect(() => {
-    // Wait one frame so the first client paint is the page, not a jump.
-    const frame = requestAnimationFrame(() => setPhase("leaving"));
-    return () => cancelAnimationFrame(frame);
+    // Stay up until the minimum time has passed, then wait one frame so the
+    // fade starts on a settled page, not a jump.
+    let frame = 0;
+    const wait = Math.max(0, MIN_SHOW_MS - performance.now());
+    const timer = window.setTimeout(() => {
+      frame = requestAnimationFrame(() => setPhase("leaving"));
+    }, wait);
+    return () => {
+      window.clearTimeout(timer);
+      cancelAnimationFrame(frame);
+    };
   }, []);
 
   useEffect(() => {
