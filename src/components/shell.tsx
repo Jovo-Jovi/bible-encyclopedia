@@ -2,6 +2,7 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { ArrowRight, Moon, Sun } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 import { useReading } from "@/lib/reading";
+import { paintBarColor } from "@/lib/theme-colors";
 
 export function Shell({ children, mark }: { children: ReactNode; mark?: string }) {
   const theme = useReading((state) => state.theme);
@@ -16,7 +17,12 @@ export function Shell({ children, mark }: { children: ReactNode; mark?: string }
   }, []);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
+    // Read the store, not this render's value: on the first run the saved
+    // theme has just been loaded, and writing the starting "day" first would
+    // undo the head script's night setting for a moment.
+    const current = useReading.getState().theme;
+    document.documentElement.dataset.theme = current;
+    paintBarColor(current);
   }, [theme]);
 
   useEffect(() => {

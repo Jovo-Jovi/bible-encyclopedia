@@ -169,6 +169,81 @@ body {
   mask-size: contain;
 }
 
+/* Start-up screen (src/components/splash.tsx): the header's cross mark and the
+   site name on the parchment, gently pulsing until the app is running. */
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: var(--color-parchment);
+  opacity: 1;
+  transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  /* Fallback if scripts never run: get out of the way after a few seconds. */
+  animation: splash-fallback 0s linear 6s forwards;
+}
+
+.splash-leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.splash-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  padding: 2rem;
+  text-align: center;
+}
+
+.splash-mark {
+  display: block;
+  width: 5.5rem;
+  height: 5.5rem;
+  background-color: var(--color-crimson);
+  -webkit-mask-image: url("/art/cross.png");
+  mask-image: url("/art/cross.png");
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: 175%;
+  mask-size: 175%;
+  animation: splash-pulse 1.4s ease-in-out infinite;
+}
+
+.splash-title {
+  font-family: var(--font-serif);
+  font-size: clamp(1.6rem, 1.2rem + 1.6vw, 2.25rem);
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--color-ink);
+}
+
+.splash-flourish {
+  margin-top: 0;
+  width: 180px;
+  animation: splash-glow 1.4s ease-in-out infinite;
+}
+
+@keyframes splash-pulse {
+  0%,
+  100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(0.92); opacity: 0.7; }
+}
+
+@keyframes splash-glow {
+  0%,
+  100% { opacity: 0.85; }
+  50% { opacity: 0.35; }
+}
+
+@keyframes splash-fallback {
+  to { opacity: 0; visibility: hidden; pointer-events: none; }
+}
+
 .bar {
   background: var(--color-parchment);
   box-shadow: 0 1px 0 color-mix(in oklab, var(--color-ink) 10%, transparent);
@@ -327,7 +402,9 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .panel,
   .row-hover,
-  .bone {
+  .bone,
+  .splash-mark,
+  .splash-flourish {
     transition: none;
     animation: none;
   }

@@ -6,7 +6,16 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-export const DEFAULT_APP_NAME = "Grok App";
+export const DEFAULT_APP_NAME = "موسوعة الكتاب المقدس";
+/** Home-screen label, which phones cut short after about 12 letters. */
+export const SHORT_APP_NAME = "الموسوعة";
+/**
+ * Start-up and bar colours of the installed app: the day --color-parchment
+ * from src/styles.css (see also src/lib/theme-colors.ts), so opening it from
+ * the home screen shows the parchment and the loading screen, not black.
+ */
+export const APP_BACKGROUND_COLOR = "#e4d8c8";
+export const APP_THEME_COLOR = "#e4d8c8";
 export const OG_SERVICE_URL_DEFAULT = "https://og.grok.me";
 export const OG_SITE_REL_PATH = "src/lib/og/site.json";
 
@@ -162,13 +171,15 @@ export function renderWebManifest(hostHeader) {
   return JSON.stringify(
     {
       name,
-      short_name: name,
+      short_name: name === DEFAULT_APP_NAME ? SHORT_APP_NAME : name,
+      lang: "ar",
+      dir: "rtl",
       id: "/",
       start_url: "/",
       scope: "/",
       display: "standalone",
-      background_color: "#000000",
-      theme_color: "#000000",
+      background_color: APP_BACKGROUND_COLOR,
+      theme_color: APP_THEME_COLOR,
       icons: [
         {
           src: "/__grok/icon-180.png",
@@ -194,9 +205,9 @@ export function grokPwaHeadTags(appName = DEFAULT_APP_NAME) {
     ],
     [
       "apple-mobile-web-app-status-bar-style",
-      '<meta name="apple-mobile-web-app-status-bar-style" content="black">',
+      '<meta name="apple-mobile-web-app-status-bar-style" content="default">',
     ],
-    ["theme-color", '<meta name="theme-color" content="#000000">'],
+    ["theme-color", `<meta name="theme-color" content="${APP_THEME_COLOR}">`],
   ];
 }
 
