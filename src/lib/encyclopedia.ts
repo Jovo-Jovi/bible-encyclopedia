@@ -1,5 +1,5 @@
 import { createIsomorphicFn } from "@tanstack/react-start";
-import { getRequestUrl } from "@tanstack/react-start/server";
+import { getRequestHeader, getRequestUrl } from "@tanstack/react-start/server";
 
 export type Doc = {
   id: number;
@@ -45,14 +45,20 @@ let searchPromise: Promise<SearchRow[]> | null = null;
  * CDN output on Vercel (not on the function's disk), so it is fetched from
  * the site itself.
  */
-const dataUrl = createIsomorphicFn()
-  .server((path: string) => new URL(path, getRequestUrl({ xForwardedHost: true })).href)
-  .client((path: string) => path);
+const fetchData = createIsomorphicFn()
+  .server((path: string) => {
+    const url = new URL(path, getRequestUrl({ xForwardedHost: true })).href;
+    // The visitor's own cookies go along, so a preview behind Vercel's
+    // sign-in can read its own files too. The request stays on this site.
+    const cookie = getRequestHeader("cookie");
+    return fetch(url, cookie ? { headers: { cookie } } : undefined);
+  })
+  .client((path: string) => fetch(path));
 
 export function loadSection(slug: string): Promise<SectionFile> {
   let pending = sectionCache.get(slug);
   if (!pending) {
-    pending = fetch(dataUrl(`/data/sections/${slug}.json`)).then((res) => {
+    pending = fetchData(`/data/sections/${slug}.json`).then((res) => {
       if (!res.ok) throw new Error("تعذر فتح هذا القسم");
       return res.json() as Promise<SectionFile>;
     });
@@ -69,7 +75,7 @@ export function bodyPath(id: number): string {
 }
 
 export function loadBody(id: number): Promise<BodyFile> {
-  return fetch(dataUrl(bodyPath(id))).then((res) => {
+  return fetchData(bodyPath(id)).then((res) => {
     if (!res.ok) throw new Error("النص غير متاح");
     return res.json() as Promise<BodyFile>;
   });
