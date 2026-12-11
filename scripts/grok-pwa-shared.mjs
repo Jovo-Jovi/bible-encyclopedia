@@ -409,6 +409,25 @@ export function stripShareMetaTags(html) {
   });
 }
 
+/** The share key (og:image, twitter:title, …) a <meta> tag sets, or "". */
+function shareMetaKey(tag) {
+  for (const match of String(tag).matchAll(/\b(?:property|name)\s*=\s*["']([^"']+)["']/gi)) {
+    const key = String(match[1]).toLowerCase();
+    if (SHARE_META_KEYS.has(key)) return key;
+  }
+  return "";
+}
+
+/** The share keys the page's own <head> already sets. */
+export function pageShareMetaKeys(html) {
+  const keys = new Set();
+  for (const [tag] of String(html).matchAll(/<meta\b[^>]*>/gi)) {
+    const key = shareMetaKey(tag);
+    if (key) keys.add(key);
+  }
+  return keys;
+}
+
 function insertAfterHeadOpen(html, snippet) {
   if (/<head\b[^>]*>/i.test(html)) {
     return html.replace(/<head\b[^>]*>/i, (open) => `${open}${snippet}`);
@@ -456,7 +475,12 @@ export function injectGrokPwaHead(html, ctx = {}) {
     host,
     documentTitle,
   );
-  let next = stripShareMetaTags(html);
+  // The app's own share tags (each article's title, the /og.jpg card) are
+  // kept; the platform's tags only fill in keys the page leaves out. Before,
+  // the page's tags were stripped, and on a *.vercel.app host no image was
+  // put back, so shared links showed no picture.
+  const pageKeys = pageShareMetaKeys(html);
+  let next = html;
   if (!readGrokExtensionsEnabled()) next = stripGrokExtensionsScript(next);
 
   const missing = grokPwaHeadTags(appName)
@@ -469,7 +493,9 @@ export function injectGrokPwaHead(html, ctx = {}) {
 
   next = insertAfterHeadOpen(
     next,
-    grokOgHeadTags({ host, appName, site, documentTitle, cwd }).join(""),
+    grokOgHeadTags({ host, appName, site, documentTitle, cwd })
+      .filter((tag) => !pageKeys.has(shareMetaKey(tag)))
+      .join(""),
   );
 
   if (readGrokExtensionsEnabled() && !next.includes("/grok-app-builder/extensions.js")) {

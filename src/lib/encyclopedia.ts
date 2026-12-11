@@ -1,3 +1,6 @@
+import { createIsomorphicFn } from "@tanstack/react-start";
+import { getRequestUrl } from "@tanstack/react-start/server";
+
 export type Doc = {
   id: number;
   title: string;
@@ -36,13 +39,25 @@ export type FlatDoc = Doc & { trail: string[] };
 const sectionCache = new Map<string, Promise<SectionFile>>();
 let searchPromise: Promise<SearchRow[]> | null = null;
 
+/**
+ * Where a file under public/ is fetched from. The browser uses the path as
+ * is; during server rendering fetch() needs a full address, and public/ is
+ * CDN output on Vercel (not on the function's disk), so it is fetched from
+ * the site itself.
+ */
+const dataUrl = createIsomorphicFn()
+  .server((path: string) => new URL(path, getRequestUrl({ xForwardedHost: true })).href)
+  .client((path: string) => path);
+
 export function loadSection(slug: string): Promise<SectionFile> {
   let pending = sectionCache.get(slug);
   if (!pending) {
-    pending = fetch(`/data/sections/${slug}.json`).then((res) => {
+    pending = fetch(dataUrl(`/data/sections/${slug}.json`)).then((res) => {
       if (!res.ok) throw new Error("تعذر فتح هذا القسم");
       return res.json() as Promise<SectionFile>;
     });
+    // A failed load is not kept, so a later visit can try again.
+    pending.catch(() => sectionCache.delete(slug));
     sectionCache.set(slug, pending);
   }
   return pending;
@@ -54,7 +69,7 @@ export function bodyPath(id: number): string {
 }
 
 export function loadBody(id: number): Promise<BodyFile> {
-  return fetch(bodyPath(id)).then((res) => {
+  return fetch(dataUrl(bodyPath(id))).then((res) => {
     if (!res.ok) throw new Error("النص غير متاح");
     return res.json() as Promise<BodyFile>;
   });
@@ -88,6 +103,38 @@ export function arNum(value: number): string {
   return value.toLocaleString("ar-EG");
 }
 
+/** A noun's forms after a number: 1, 2, 3–10, 11–99, and 100 and up. */
+export type CountNoun = {
+  one: string;
+  two: string;
+  few: string;
+  many: string;
+  other: string;
+};
+
+export const NOUN = {
+  title: { one: "عنوان واحد", two: "عنوانان", few: "عناوين", many: "عنواناً", other: "عنوان" },
+  text: { one: "نص واحد", two: "نصان", few: "نصوص", many: "نصاً", other: "نص" },
+  letter: { one: "حرف واحد", two: "حرفان", few: "أحرف", many: "حرفاً", other: "حرف" },
+  article: { one: "مقال واحد", two: "مقالان", few: "مقالات", many: "مقالاً", other: "مقال" },
+} satisfies Record<string, CountNoun>;
+
+const arPlural = new Intl.PluralRules("ar");
+
+/**
+ * A number with its noun in the right Arabic form: "عنوان واحد"، "عنوانان"،
+ * "٥ عناوين"، "٣٢٠ عنواناً"، "١٠٠ عنوان". The rules (on the last two
+ * digits) are the standard Arabic plural categories.
+ */
+export function countOf(value: number, noun: CountNoun): string {
+  const kind = arPlural.select(value);
+  if (kind === "one") return noun.one;
+  if (kind === "two") return noun.two;
+  if (kind === "few") return `${arNum(value)} ${noun.few}`;
+  if (kind === "many") return `${arNum(value)} ${noun.many}`;
+  return `${arNum(value)} ${noun.other}`;
+}
+
 export function findNode(tree: TreeNode, path: string[]): TreeNode | null {
   let node = tree;
   for (const part of path) {
@@ -110,6 +157,42 @@ export function locateDoc(
     if (found) return found;
   }
   return null;
+}
+
+/** What the reader page shows around one article, taken from its section. */
+export type ArticleInfo = {
+  doc: Doc;
+  /** Folders from the section down to the article, for the breadcrumb. */
+  trail: { name: string; label: string }[];
+  prev: Doc | null;
+  next: Doc | null;
+};
+
+export function articleInfo(section: SectionFile, id: number): ArticleInfo | null {
+  const located = locateDoc(section.tree, id);
+  if (!located) return null;
+  const docs = located.node.docs;
+  return {
+    doc: docs[located.index],
+    trail: located.trail.map((node) => ({ name: node.name, label: node.label })),
+    prev: located.index > 0 ? docs[located.index - 1] : null,
+    next: located.index < docs.length - 1 ? docs[located.index + 1] : null,
+  };
+}
+
+/** The opening words of an article, for the page description. */
+export function excerpt(blocks: Block[], max = 160): string {
+  const parts: string[] = [];
+  let length = 0;
+  for (const block of blocks) {
+    const text = (block.t === "pair" ? block.ar : block.t === "ar" ? block.x : "").trim();
+    if (!text) continue;
+    parts.push(text);
+    length += text.length + 1;
+    if (length >= max) break;
+  }
+  const joined = parts.join(" ").replace(/\s+/g, " ").trim();
+  return joined.length > max ? `${joined.slice(0, max - 1).trimEnd()}…` : joined;
 }
 
 export function flattenDocs(node: TreeNode, trail: string[] = []): FlatDoc[] {
