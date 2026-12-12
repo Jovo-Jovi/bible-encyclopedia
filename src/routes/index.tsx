@@ -4,7 +4,15 @@ import { useEffect, useMemo, useState } from "react";
 import { Shell } from "@/components/shell";
 import { SkeletonRows } from "@/components/skeleton";
 import { catalog, type SectionMeta } from "@/data/catalog";
-import { arNum, GROUPS, loadSearch, normalizeAr } from "@/lib/encyclopedia";
+import {
+  countOf,
+  flattenDocs,
+  GROUPS,
+  loadSearch,
+  loadSection,
+  normalizeAr,
+  NOUN,
+} from "@/lib/encyclopedia";
 import { useReading } from "@/lib/reading";
 
 export const Route = createFileRoute("/")({
@@ -152,9 +160,9 @@ function SectionCard({ section }: { section: SectionMeta }) {
       <img src={`/art/topics/${section.slug}.png`} alt="" className="topic-art" />
       <span className="relative font-serif text-xl leading-snug">{section.label}</span>
       <span className="relative mt-6 flex items-center justify-between gap-2 text-sm text-muted">
-        <span>{arNum(section.count)} عنواناً</span>
+        <span>{countOf(section.count, NOUN.title)}</span>
         {section.bodies > 0 ? (
-          <span className="chip">{arNum(section.bodies)} نص</span>
+          <span className="chip">{countOf(section.bodies, NOUN.text)}</span>
         ) : (
           <span className="text-xs">فهرس</span>
         )}
@@ -176,6 +184,8 @@ function SearchResults({
   limit: number;
   onMore: () => void;
 }) {
+  const shown = hits.slice(0, limit);
+  const paths = useFolderPaths(shown);
   if (failed) {
     return <p className="mt-6 text-muted">تعذر تحميل الفهرس.</p>;
   }
@@ -185,10 +195,9 @@ function SearchResults({
   if (hits.length === 0) {
     return <p className="mt-6 text-muted">لا عنوان يطابق هذا البحث.</p>;
   }
-  const shown = hits.slice(0, limit);
   return (
     <section className="mt-6">
-      <p className="text-sm text-muted">{arNum(hits.length)} عنواناً</p>
+      <p className="text-sm text-muted">{countOf(hits.length, NOUN.title)}</p>
       <ul className="panel mt-3 divide-y divide-line overflow-hidden">
         {shown.map((hit) => (
           <li key={hit.id}>
@@ -200,7 +209,12 @@ function SearchResults({
               <span className="min-w-0">
                 <span className="block leading-snug">{hit.title}</span>
                 <span className="text-xs text-muted">
-                  {catalog.sections.find((section) => section.slug === hit.slug)?.label}
+                  {[
+                    catalog.sections.find((section) => section.slug === hit.slug)?.label,
+                    ...(paths.get(hit.slug)?.get(hit.id) ?? []),
+                  ]
+                    .filter(Boolean)
+                    .join(" / ")}
                 </span>
               </span>
               <span className="shrink-0 text-xs text-crimson">{hit.body ? "نص" : "فهرس"}</span>
@@ -219,4 +233,39 @@ function SearchResults({
       ) : null}
     </section>
   );
+}
+
+/**
+ * The folders each shown result sits in ("العهد القديم / التكوين"), so results
+ * with the same title can be told apart. Loads only the sections of the
+ * results on screen; until they arrive, a result shows its section name.
+ */
+function useFolderPaths(shown: Hit[]): Map<string, Map<number, string[]>> {
+  const [paths, setPaths] = useState<Map<string, Map<number, string[]>>>(() => new Map());
+  const slugs = [...new Set(shown.map((hit) => hit.slug))].sort().join(",");
+
+  useEffect(() => {
+    if (!slugs) return;
+    let cancel = false;
+    for (const slug of slugs.split(",")) {
+      loadSection(slug)
+        .then((section) => {
+          if (cancel) return;
+          setPaths((current) => {
+            if (current.has(slug)) return current;
+            const trails = new Map<number, string[]>();
+            for (const doc of flattenDocs(section.tree)) trails.set(doc.id, doc.trail);
+            return new Map(current).set(slug, trails);
+          });
+        })
+        .catch(() => {
+          // The section name alone is still shown.
+        });
+    }
+    return () => {
+      cancel = true;
+    };
+  }, [slugs]);
+
+  return paths;
 }

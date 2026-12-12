@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { createIsomorphicFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 import { ArticleBody } from "@/components/article-body";
 import { Shell } from "@/components/shell";
@@ -6,16 +7,69 @@ import { SkeletonText } from "@/components/skeleton";
 import { catalog } from "@/data/catalog";
 import {
   arNum,
+  articleInfo,
+  countOf,
+  excerpt,
   loadBody,
   loadSection,
-  locateDoc,
+  NOUN,
+  type ArticleInfo,
   type Block,
   type Doc,
-  type SectionFile,
 } from "@/lib/encyclopedia";
 import { useReading, type FontSize } from "@/lib/reading";
 
+const APP_NAME = "موسوعة الكتاب المقدس";
+
+type Loaded = {
+  slug: string;
+  id: number;
+  info: ArticleInfo;
+  /** null when the article has no text in this copy. */
+  blocks: Block[] | null;
+};
+
+/**
+ * On the server, the article is loaded before the page is rendered, so the
+ * HTML carries its title and text for search engines and link previews. In
+ * the browser it returns nothing and the page loads the article itself, so
+ * moving between articles shows the page straight away, as before. If the
+ * server can't load it, the page also falls back to loading it in the browser.
+ */
+const loadOnServer = createIsomorphicFn()
+  .server(async (slug: string, id: number): Promise<Loaded | null> => {
+    try {
+      const info = articleInfo(await loadSection(slug), id);
+      if (!info) return null;
+      const blocks = info.doc.body ? (await loadBody(id)).blocks : null;
+      return { slug, id, info, blocks };
+    } catch {
+      return null;
+    }
+  })
+  .client(async (): Promise<Loaded | null> => null);
+
 export const Route = createFileRoute("/r/$slug/$id")({
+  loader: ({ params }) => loadOnServer(params.slug, Number(params.id)),
+  head: ({ loaderData }) => {
+    if (!loaderData) return {};
+    const title = `${loaderData.info.doc.title} · ${APP_NAME}`;
+    const description = loaderData.blocks ? excerpt(loaderData.blocks) : "";
+    const meta: { title?: string; name?: string; property?: string; content?: string }[] = [
+      { title },
+      { property: "og:type", content: "article" },
+      { property: "og:title", content: loaderData.info.doc.title },
+      { name: "twitter:title", content: loaderData.info.doc.title },
+    ];
+    if (description) {
+      meta.push(
+        { name: "description", content: description },
+        { property: "og:description", content: description },
+        { name: "twitter:description", content: description },
+      );
+    }
+    return { meta };
+  },
   component: ReaderPage,
 });
 
@@ -34,29 +88,41 @@ function ReaderPage() {
   const size = useReading((state) => state.size);
   const setSize = useReading((state) => state.setSize);
   const remember = useReading((state) => state.remember);
-  const [section, setSection] = useState<SectionFile | null>(null);
-  const [blocks, setBlocks] = useState<Block[] | null>(null);
-  const [missingBody, setMissingBody] = useState(false);
+  // Set when the server already loaded this article (the first page load).
+  const loaded = Route.useLoaderData();
+  const preloaded = loaded && loaded.slug === slug && loaded.id === articleId ? loaded : null;
+  const [info, setInfo] = useState<ArticleInfo | null>(preloaded?.info ?? null);
+  const [blocks, setBlocks] = useState<Block[] | null>(preloaded?.blocks ?? null);
+  const [missingBody, setMissingBody] = useState(
+    preloaded ? !preloaded.info.doc.body : false,
+  );
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if (preloaded) {
+      setInfo(preloaded.info);
+      setBlocks(preloaded.blocks);
+      setMissingBody(!preloaded.info.doc.body);
+      setError("");
+      remember({ slug, id: articleId, title: preloaded.info.doc.title });
+      return;
+    }
     let cancel = false;
-    setSection(null);
+    setInfo(null);
     setBlocks(null);
     setMissingBody(false);
     setError("");
     loadSection(slug)
       .then((data) => {
         if (cancel) return;
-        setSection(data);
-        const located = locateDoc(data.tree, articleId);
-        const doc = located?.node.docs[located.index];
-        if (!doc) {
+        const found = articleInfo(data, articleId);
+        if (!found) {
           setError("هذا العنوان غير موجود في القسم.");
           return;
         }
-        remember({ slug, id: articleId, title: doc.title });
-        if (!doc.body) {
+        setInfo(found);
+        remember({ slug, id: articleId, title: found.doc.title });
+        if (!found.doc.body) {
           setMissingBody(true);
           return;
         }
@@ -70,20 +136,23 @@ function ReaderPage() {
     return () => {
       cancel = true;
     };
-  }, [slug, articleId, remember]);
+  }, [slug, articleId, remember, preloaded]);
 
-  const located = section ? locateDoc(section.tree, articleId) : null;
-  const doc = located ? located.node.docs[located.index] : null;
-  const prev = located && located.index > 0 ? located.node.docs[located.index - 1] : null;
-  const next =
-    located && located.index < located.node.docs.length - 1
-      ? located.node.docs[located.index + 1]
-      : null;
+  const doc = info?.doc ?? null;
+  const prev = info?.prev ?? null;
+  const next = info?.next ?? null;
+
+  // The tab shows the article's title when moving between articles in the
+  // browser too (the server sets it on the first load).
+  useEffect(() => {
+    if (doc) document.title = `${doc.title} · ${APP_NAME}`;
+  }, [doc]);
+
   // Each crumb opens its folder in the section page (?d=folder/subfolder).
-  const crumbs = located
-    ? located.trail.map((node, index) => ({
+  const crumbs = info
+    ? info.trail.map((node, index) => ({
         label: node.label,
-        path: located.trail
+        path: info.trail
           .slice(0, index + 1)
           .map((step) => step.name)
           .join("/"),
@@ -116,7 +185,7 @@ function ReaderPage() {
           {doc?.title ?? (error ? "غير موجود" : <span className="bone mx-auto mt-2 h-9 w-2/3" />)}
         </h1>
         {doc ? (
-          <p className="mt-2 text-sm text-muted">{arNum(doc.chars)} حرفاً في أصل المادة</p>
+          <p className="mt-2 text-sm text-muted">{countOf(doc.chars, NOUN.letter)} في أصل المادة</p>
         ) : null}
 
         <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="حجم الخط">
@@ -180,7 +249,7 @@ function MissingText({
       <p className="font-serif text-xl">النص غير مرفوع</p>
       <p className="mt-2 leading-relaxed text-muted">
         العنوان في الفهرس، لكن ملفه لم يصل مع هذه النسخة. المتاح للقراءة الآن{" "}
-        {arNum(catalog.bodyCount)} مقالاً
+        {countOf(catalog.bodyCount, NOUN.article)}
         {bodies > 0 ? `، منها ${arNum(bodies)} في ${sectionLabel}` : ""}. يمكن تصفح بقية العناوين والعودة
         عندما يُرفع النص.
       </p>

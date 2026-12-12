@@ -7,11 +7,13 @@ import { catalog } from "@/data/catalog";
 import {
   arNum,
   arrange,
+  countOf,
   findNode,
   flattenDocs,
   letterOf,
   loadSection,
   normalizeAr,
+  NOUN,
   testamentOrder,
   type FlatDoc,
   type SectionFile,
@@ -91,7 +93,7 @@ function SectionPage() {
         <h1 className="display mt-3 max-w-3xl text-balance text-3xl">{meta.label}</h1>
         <span className="flourish" aria-hidden="true" />
         <p className="mt-2 text-sm text-muted">
-          {arNum(meta.count)} عنواناً
+          {countOf(meta.count, NOUN.title)}
           {meta.bodies > 0 ? ` · ${arNum(meta.bodies)} بنص مرفوع` : " · عناوين فقط"}
         </p>
 
@@ -245,10 +247,10 @@ function FolderView({
                 >
                   <span>
                     <span className="block font-medium">{dir.label}</span>
-                    <span className="text-sm text-muted">{arNum(dir.count)} عنواناً</span>
+                    <span className="text-sm text-muted">{countOf(dir.count, NOUN.title)}</span>
                   </span>
                   <span className="flex items-center gap-2 text-sm text-muted">
-                    {dir.bodies > 0 ? <span className="text-crimson">{arNum(dir.bodies)} نص</span> : null}
+                    {dir.bodies > 0 ? <span className="text-crimson">{countOf(dir.bodies, NOUN.text)}</span> : null}
                     <ChevronLeft className="size-4" aria-hidden="true" />
                   </span>
                 </button>
